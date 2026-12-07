@@ -1,0 +1,4 @@
+node_modules
+*.mp4
+audio/line_*.wav
+audio/vo_kokoro.wav
