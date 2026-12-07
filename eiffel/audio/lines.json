@@ -1,0 +1,62 @@
+[
+ {
+  "i": 0,
+  "text": "What if the Eiffel Tower got taller every summer, without anyone building a thing?",
+  "start": 0.0,
+  "dur": 4.49
+ },
+ {
+  "i": 1,
+  "text": "Most people think iron always stays the same size.",
+  "start": 4.73,
+  "dur": 3.039
+ },
+ {
+  "i": 2,
+  "text": "But iron grows when it gets hot.",
+  "start": 7.889,
+  "dur": 1.717
+ },
+ {
+  "i": 3,
+  "text": "Heat makes its atoms jiggle faster, so they push each other a little further apart.",
+  "start": 9.727,
+  "dur": 4.451
+ },
+ {
+  "i": 4,
+  "text": "For every meter of iron and every degree of heat, it grows about twelve thousandths of a millimeter.",
+  "start": 14.298,
+  "dur": 5.707
+ },
+ {
+  "i": 5,
+  "text": "That sounds tiny, but the tower is three hundred and twenty-four meters tall.",
+  "start": 20.125,
+  "dur": 4.344
+ },
+ {
+  "i": 6,
+  "text": "Over a forty-degree swing from winter frost to summer heat, that adds up to about fifteen centimeters, in theory.",
+  "start": 24.589,
+  "dur": 6.798
+ },
+ {
+  "i": 7,
+  "text": "In practice the iron never heats evenly, so the real change is smaller.",
+  "start": 31.507,
+  "dur": 4.242
+ },
+ {
+  "i": 8,
+  "text": "And because the sun warms only one side, the top even leans away from the sun.",
+  "start": 35.869,
+  "dur": 4.535
+ },
+ {
+  "i": 9,
+  "text": "So the Eiffel Tower really does breathe with the seasons.",
+  "start": 40.523,
+  "dur": 3.111
+ }
+]
