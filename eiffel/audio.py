@@ -80,75 +80,80 @@ def waves(dur):
 def heartbeat():
     out = np.zeros(int(.8 * SR)); place(out, thud(55, .3, .8), 0); place(out, thud(50, .3, .6), .22); return out
 
-sfx = np.zeros(N)
-whips = [3.8, 5.45, 8.2, 13.9, 21.65, 28.95, 32.25]
-for w in whips: place(sfx, whoosh(.36), w - .22, .35)
-place(sfx, waves(12.45), 0, .18)
-# A
-place(sfx, pop(500), 2.9, .35); place(sfx, sparkle_sfx(), 3.05, .3)
-# B/C swing
-place(sfx, whoosh(.7), 5.5, .3); place(sfx, thud(65, .4), 6.27, .5); place(sfx, hp(rng.standard_normal(int(.2 * SR)), 800) * np.exp(-T(int(.2 * SR)) * 25) * .3, 6.27)
-# D panic
-place(sfx, boing(300, .4), 8.47, .4)
-for i in range(18): place(sfx, thud(140 + (i % 3) * 20, .08, .25), 8.5 + i * .09)
-for jt in [1.05, 1.38, 1.7]: place(sfx, thud(60, .3, .6), 8.2 + jt + .55)
-# E
-place(sfx, whoosh(.5, False), 10.6 + .62, .35); place(sfx, thud(55, .5, .6), 10.6 + .62 + .62)
-# F blink + heartbeat
-place(sfx, tick() * .5, 12.55); place(sfx, tick() * .5, 13.75); place(sfx, heartbeat(), 12.7, .5); place(sfx, heartbeat(), 13.35, .45)
-# G
-place(sfx, chime(1320, 1.0) * .6, 13.95, .25); place(sfx, whoosh(.5, False), 15.35, .3)
-for i in range(16): place(sfx, tick(), 15.9 + i * .056, .35)
-place(sfx, chime(1046, 1.2), 16.8, .4)
-# H
-place(sfx, heartbeat(), 18.5, .4)
-place(sfx, clang(480), 18.45 + 1.36, .75); place(sfx, clang(560), 18.45 + 2.5, .75); place(sfx, tweet(), 18.45 + 2.6, .6)
-# I
-place(sfx, whoosh(.4, False), 21.7, .25); place(sfx, thud(60, .35, .8), 21.65 + .55)
-place(sfx, whoosh(.25), 21.65 + 1.9, .35); place(sfx, sparkle_sfx(), 21.65 + 2.05, .35)
-# J
-place(sfx, riser(2.8), 25.35, .45); place(sfx, pop(700), 28.05, .5); place(sfx, boing(260, .4), 28.08, .35)
-# K
-for i in range(3): place(sfx, scribble(), 28.95 + .9 + i * .35, .5)
-place(sfx, thud(50, .6, .7), 28.95 + 2.6); place(sfx, clang(180, .5) * .3, 28.95 + 2.6)
-# L
-place(sfx, sparkle_sfx(), 32.25 + 3.95, .35)
 
-# ---------------- music (procedural sea-shanty jig, D minor, 6/8) ----------------
-BPM = 132  # dotted-quarter = beat; eighth = 60/BPM/... use eighth duration
-E8 = 60 / BPM / 2 * 1.0  # eighth note seconds (6/8 feel)
+# ---- extra SFX for the Eiffel reel ----
+def knock(f=900):  # knuckle on iron girder
+    return clang(f, .45) * np.exp(-T(int(.45 * SR)) * 6)
+def creak(dur=1.2, f0=90, up=True):
+    n = int(dur * SR); t = T(n); f = f0 * (1 + (.6 if up else -.3) * t / dur)
+    saw = 2 * ((np.cumsum(f) / SR) % 1) - 1
+    am = .5 + .5 * np.sign(np.sin(2 * np.pi * (14 + 10 * t / dur) * t))  # stick-slip
+    return bp(saw * am, 120, 2500) * np.sin(np.pi * t / dur) * .7
+def sizzle(dur=1.6):
+    n = int(dur * SR); t = T(n); x = hp(rng.standard_normal(n), 4000) * .25
+    crk = (rng.random(n) < 40 / SR).astype(float); x += hp(np.convolve(crk, np.exp(-np.arange(200) / 30)), 2000)[:n] * .6
+    return x * np.minimum(1, t / .3) * np.minimum(1, (dur - t) / .3)
+def rattle(dur=3.4):  # atoms jiggling, speeding up
+    out = np.zeros(int(dur * SR)); tt = 0.0
+    while tt < dur:
+        k = tt / dur; place(out, pop(900 + 500 * rng.random()) * (.15 + .35 * k), tt); tt += lerp_(.16, .035, k)
+    return out
+def lerp_(a, b, k): return a + (b - a) * k
+def wind(dur):
+    n = int(dur * SR); t = T(n); x = bp(rng.standard_normal(n), 300, 1400)
+    return x * (.5 + .5 * np.sin(2 * np.pi * t / 2.3) ** 2) * np.minimum(1, t / .4) * np.minimum(1, (dur - t) / .4) * .6
+def deflate(f=500, dur=.5):
+    n = int(dur * SR); t = T(n); fr = f * (1 - .6 * t / dur)
+    return np.sin(2 * np.pi * np.cumsum(fr) / SR) * np.exp(-t * 3) * .5
+def squeak(f=1600):
+    n = int(.15 * SR); t = T(n); fr = f * (1 + 1.2 * t / .15)
+    return np.sin(2 * np.pi * np.cumsum(fr) / SR) * np.sin(np.pi * t / .15) * .4
+def birds(dur):
+    out = np.zeros(int(dur * SR)); tt = .3
+    while tt < dur - 1.2: place(out, tweet(), tt, .5 + .5 * rng.random()); tt += 1.4 + rng.random() * 1.5
+    return out
+
+sfx = np.zeros(N)
+for w in [4.65, 7.75, 14.25, 24.5, 31.45, 35.8, 40.4]: place(sfx, whoosh(.36), w - .22, .35)   # whip transitions
+for c in [9.6, 20.1, 28.1]: place(sfx, thud(110, .12, .5), c)                                     # hard cuts
+# A hook: summer Paris, the tower stretches twice
+place(sfx, birds(4.6), 0, .18)
+place(sfx, creak(1.4, 80), .8, .5); place(sfx, pop(650), 1.0, .35)
+place(sfx, creak(.6, 110), 3.0, .45); place(sfx, boing(240, .45), 3.25, .35); place(sfx, pop(800), 3.2, .4)
+# B knock on the girder, smug "same size?"
+for k in [5.425, 5.774, 6.123]: place(sfx, knock(880), k, .45)
+place(sfx, pop(520), 6.25, .4)
+# C hot bar sizzles and grows
+place(sfx, sizzle(1.6), 7.95, .35); place(sfx, creak(1.2, 140), 7.95, .3); place(sfx, pop(700), 8.65, .4); place(sfx, chime(1320, .6), 8.7, .2)
+# D atoms jiggle faster as it heats
+place(sfx, pop(600), 10.3, .35); place(sfx, rattle(3.4), 9.9, .6); place(sfx, whoosh(.4), 11.8, .25)
+# E 1 metre, +1 degree, magnifier
+place(sfx, pop(560), 14.55, .35); place(sfx, sizzle(.7), 15.95, .2); place(sfx, pop(760), 16.05, .4)
+place(sfx, whoosh(.4), 17.2, .3); place(sfx, sparkle_sfx(), 17.45, .3)
+# F tiny ... then tilt up the 324 m tower
+place(sfx, squeak(), 20.3, .35); place(sfx, riser(2.2), 21.45, .3)
+place(sfx, scribble(.5), 22.05, .3); place(sfx, thud(55, .5, .8), 22.35, .55); place(sfx, pop(500), 22.35, .35)
+# G1 winter vs summer, thermometer climbs
+place(sfx, wind(3.6), 24.5, .22); place(sfx, pop(620), 25.0, .4)
+for i in range(12): place(sfx, tick(), 24.9 + i * .18, .25)
+place(sfx, pop(450), 26.1, .35); place(sfx, sizzle(.5), 27.05, .2); place(sfx, pop(780), 27.1, .35)
+# G2 the sum: three rows, line, ≈ 15 cm, ruler
+for i, tt in enumerate([28.1, 28.35, 28.6]): place(sfx, pop(520 + 90 * i), tt, .35)
+place(sfx, scribble(.25), 29.0, .5); place(sfx, thud(70, .4, .7), 29.35, .5); place(sfx, sparkle_sfx(), 29.4, .35)
+for i in range(6): place(sfx, tick(), 29.95 + i * .1, .25)
+place(sfx, creak(.6, 150), 30.3, .3)
+# H uneven heat: the 15 cm gets crossed out
+place(sfx, pop(560), 31.75, .35); place(sfx, sizzle(1.0), 31.85, .15); place(sfx, pop(620), 32.45, .35)
+place(sfx, scribble(.3), 34.05, .6); place(sfx, deflate(520), 35.05, .45)
+# I sun swings across, the tower leans away
+place(sfx, whoosh(.9, False), 35.85, .3); place(sfx, creak(2.0, 70, up=False), 36.8, .55)
+place(sfx, pop(500), 38.4, .3); place(sfx, boing(200, .5), 38.8, .25); place(sfx, pop(900), 39.0, .3)
+# J breathing with the seasons
+for k in range(2): place(sfx, creak(1.4, 75), 40.4 + .1 + k * 2.86, .25)
+place(sfx, birds(4.5), 40.6, .12); place(sfx, pop(700), 42.2, .35); place(sfx, sparkle_sfx(), 42.25, .3)
+
+music = np.zeros(N); plk_cache = {}
 def midi(m): return 440 * 2 ** ((m - 69) / 12)
-def saw_pad(f, dur, g=.2):
-    n = int(dur * SR); t = T(n); vib = 1 + .004 * np.sin(2 * np.pi * 5.5 * t)
-    ph = np.cumsum(f * vib) / SR; x = 2 * (ph % 1) - 1 + .6 * (2 * ((ph * 1.005) % 1) - 1)
-    x = lp(x, 1400); e = np.minimum(1, t / .06) * np.minimum(1, (dur - t) / .08)
-    return x * e * g
-mel = [62, 65, 69, 67, 65, 64, 62, 64, 65, 64, 62, 61, 62, 65, 69, 72, 70, 69, 67, 65, 64, 62, 61, 62]  # 24 eighths = 4 bars of 6/8
-chords = [(50, 57, 62, 65), (48, 55, 60, 64), (46, 53, 58, 62), (45, 52, 57, 61)]
-plk_cache = {}
-def plk(m, dur):
-    k = (m, round(dur, 2))
-    if k not in plk_cache: plk_cache[k] = pluck(midi(m), dur)
-    return plk_cache[k]
-music = np.zeros(N)
-def jig(t0, t1, g=1.0, mel_on=True, bass_on=True, pad_on=True, drum=True, mel_g=.55):
-    t = t0; i = 0
-    while t < t1:
-        bar = (i // 6) % 4; ch = chords[bar]
-        if bass_on and i % 6 == 0: place(music, plk(ch[0] - 12, E8 * 6) * .7, t, g)
-        if pad_on and i % 6 == 0:
-            for m in ch[1:]: place(music, saw_pad(midi(m), min(E8 * 6, t1 - t)), t, g * .25)
-        if mel_on and i % 3 == 0: place(music, plk(mel[i % 24], E8 * 3) * .8, t, g * mel_g)
-        # light percussion: frame drum on 1 and 4
-        if drum and i % 6 == 0: place(music, thud(100, .12, .15), t, g)
-        t += E8; i += 1
-def drone(t0, t1, g=1.0):
-    n = int((t1 - t0) * SR); t = T(n)
-    x = (np.sin(2 * np.pi * 73.4 * t) + .5 * np.sin(2 * np.pi * 110 * t + 1) + .3 * np.sin(2 * np.pi * 146.8 * t * 1.003)) * (0.7 + .3 * np.sin(2 * np.pi * .3 * t))
-    x *= np.minimum(1, t / .4) * np.minimum(1, (t1 - t0 - t) / .4)
-    place(music, x * .25, t0, g)
-# ---- whimsical comedic underscore (replaces jig) ----
-music = np.zeros(N)
 BEAT = 60 / 104
 def pizz(m, dur=.45, g=1.0):
     k = ('pz', m, round(dur, 2))
@@ -195,23 +200,37 @@ def sneak(t0, t1, g=1.0):
     while t < t1 - .05:
         place(music, reed(steps[i % 8] + 12, .2, .8), t, g); place(music, pizz(steps[i % 8], .35, .6), t, g)
         t += BEAT * (1 if i % 2 == 0 else 1); i += 1
-# 0-12.45 sunny deck: light playful, no glock until the boarding
-playful(0, 12.45, DM, .8, glock_on=False)
-for (bt, m) in motif: place(music, glock(m, 1.0, .3), 3.85 + bt * BEAT * .5)  # little sparkle at "Picture this"
-# 12.45-18.45 darkness + explainer: low string pad, sparse pizz
-place(music, strings((50, 57, 62), 6.2, .35), 12.4)
-for k in range(8): place(music, pizz([38, 45][k % 2], .6, .55), 12.5 + k * BEAT * 1.5)
-# 18.45-21.65 sneaking up: tiptoe reed + pizz, cuts on hits
-sneak(18.45, 19.78, .9); sneak(20.15, 20.92, .9)
-place(music, strings((50, 56, 62), 3.2, .25), 18.45)
-# 21.65-28.95 buddy + reveal: pizz returns, rising glock arpeggio, pad swell
-playful(21.65, 25.2, DM, .6, glock_on=False, stabs=False)
-place(music, strings((50, 57, 62, 65), 3.9, .45), 25.1)
-for k, m in enumerate([62, 65, 69, 72, 74, 77, 81, 84, 86, 89]): place(music, glock(m, .9, .28 + k * .02), 25.3 + k * .28)
-# 28.95-37.4 payoff: bright D major, full playful with glock
-playful(28.95, 36.9, DMAJ, .9)
-place(music, strings((50, 57, 62, 66), 1.4, .5), 36.85)
-for m in (62, 66, 69, 74): place(music, pizz(m - 12, .8, .5), 36.9); place(music, glock(m + 12, 1.3, .25), 36.9)
+
+END = (WARP['new_end'] if WARP else 44.2)
+# A-C: light, curious pizzicato in D (hook + the iron question)
+playful(0, 7.75, DMAJ, .75, glock_on=False)
+for (bt, m) in motif: place(music, glock(m + 4 if m % 12 == 5 else m, 1.0, .25), .9 + bt * BEAT * .5)
+place(music, strings((50, 57, 62), 1.9, .3), 7.7)
+# D-E: inside the metal: warm sustained pad, sparse plucks, a glock ping on the magnifier
+place(music, strings((50, 57, 62, 66), 4.8, .35), 9.6)
+for k in range(6): place(music, pizz([38, 45, 42][k % 3], .6, .5), 9.7 + k * BEAT * 1.5)
+place(music, strings((47, 54, 59, 62), 5.9, .3), 14.25)
+for k in range(8): place(music, pizz([35, 42][k % 2], .5, .45), 14.3 + k * BEAT * 1.5)
+place(music, glock(86, 1.4, .4), 17.45)
+# F: "tiny" pause, then lift into the 324 m reveal
+place(music, pizz(57, .4, .5), 20.3)
+playful(21.45, 24.5, DMAJ, .6, glock_on=False, stabs=False)
+for k, m in enumerate([62, 66, 69, 74, 78, 81]): place(music, glock(m, .8, .25 + k * .02), 21.6 + k * .3)
+# G1-G2: build and land on ≈ 15 cm
+place(music, strings((45, 52, 57, 61), 4.8, .4), 24.5)
+for k in range(8): place(music, pizz([33, 40][k % 2], .4, .55), 24.6 + k * BEAT)
+for k, m in enumerate([62, 66, 69, 73, 74, 78, 81, 85]): place(music, glock(m, .7, .2 + k * .02), 27.0 + k * .14)
+playful(29.35, 31.45, DMAJ, .8)
+# H: deflating twist, minor colour
+place(music, strings((50, 53, 57), 4.4, .35), 31.45)
+playful(31.45, 35.8, DM, .5, glock_on=False)
+# I: sly sneak while the tower leans
+sneak(35.8, 40.3, .7)
+place(music, strings((50, 56, 62), 4.6, .22), 35.8)
+# J: bright payoff with glock motif, final chord
+playful(40.4, END - .6, DMAJ, .9)
+place(music, strings((50, 57, 62, 66), 1.6, .5), END - .7)
+for m in (62, 66, 69, 74): place(music, pizz(m - 12, .9, .5), END - .6); place(music, glock(m + 12, 1.3, .25), END - .6)
 music = lp(music, 6000)
 
 # ---------------- VO + mix ----------------
