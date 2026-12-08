@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<style>
+@font-face{font-family:'Poppins';font-weight:500;src:url(fonts/poppins-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:'Poppins';font-weight:600;src:url(fonts/poppins-latin-600-normal.woff2) format('woff2')}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1080px;height:1920px;overflow:hidden;background:#0d0930}
+#root{position:relative;width:1080px;height:1920px;overflow:hidden;background:#0d0930;font-family:'Poppins',sans-serif}
+svg{position:absolute;left:0;top:0}
+.cap{position:absolute;left:0;width:1080px;top:1408px;text-align:center;font:500 46px/1.2 'Poppins';color:#fff;letter-spacing:-.005em;
+  text-shadow:0 2px 14px rgba(10,5,40,.6);visibility:hidden}
+.tag{position:absolute;left:0;top:0;padding:8px 18px 10px;border-radius:12px;font:600 27px/1 'Poppins';color:#fff;white-space:nowrap;
+  transform-origin:0 50%;visibility:hidden}
+.tag.l{transform-origin:100% 50%}
+#big{padding:14px 26px 16px;border-radius:16px;font-size:36px;display:flex;align-items:center;gap:14px;background:#ff3d6e}
+#big i{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#ffc93b;color:#2a1250;font:700 28px/1 'Poppins';font-style:normal}
+</style></head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1080" data-height="1920">
+<svg width="1080" height="1920" viewBox="0 0 1080 1920">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#140c3f"/><stop offset=".55" stop-color="#0c0830"/><stop offset="1" stop-color="#26103f"/>
+    </linearGradient>
+    <radialGradient id="haze" cx=".5" cy=".55" r=".6"><stop offset="0" stop-color="#3a1f86" stop-opacity=".45"/><stop offset="1" stop-color="#3a1f86" stop-opacity="0"/></radialGradient>
+    <filter id="glow" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="18"/></filter>
+    <filter id="soft" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="6"/></filter>
+  </defs>
+  <rect width="1080" height="1920" fill="url(#bg)"/>
+  <rect width="1080" height="1920" fill="url(#haze)"/>
+  <g id="stars"></g>
+    <g id="scene">
+    <line id="dist" x1="540" y1="330" x2="540" y2="1300" stroke="#8d7dff" stroke-width="3" stroke-dasharray="6 12" opacity="0"/>
+    <g id="cats"></g>
+  </g>
+</svg>
+<div class="tag" id="big"><i>✓</i><span id="bigt"></span></div>
+<div class="cap" id="c1"></div>
+<div class="cap" id="c2"></div>
+<div class="cap" id="c3"></div>
+<script src="vendor/gsap.min.js"></script>
+<script>
+(function () {
+const SPEC = __SPEC__;
+['c1', 'c2', 'c3'].forEach((id, i) => { document.getElementById(id).textContent = SPEC.lines[i] || ''; });
+document.getElementById('bigt').textContent = SPEC.tag;
+const gsap = window.gsap;
+const tl = gsap.timeline({ paused: true });
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+let seed = 11;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+// ---------------------------------------------- stars (dots + a few 4-point sparkles), twinkling
+const sg = document.getElementById('stars');
+for (let i = 0; i < 170; i++) {
+  const x = rnd() * 1080, y = rnd() * 1920, r = rnd() < .85 ? 1 + rnd() * 2.2 : 3 + rnd() * 1.5;
+  const c = el('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: r.toFixed(1), fill: rnd() < .6 ? '#6f5fd6' : '#d9d2ff', opacity: (.35 + rnd() * .6).toFixed(2) }, sg);
+  if (i % 4 === 0) tl.to(c, { opacity: .12, duration: .5 + rnd() * .6, yoyo: true, repeat: 5, ease: 'sine.inOut' }, rnd() * .6);
+}
+for (let i = 0; i < 14; i++) {
+  const x = rnd() * 1080, y = rnd() * 1920, s = 6 + rnd() * 7;
+  const p = el('path', { d: `M${x},${y - s} Q${x},${y} ${x + s},${y} Q${x},${y} ${x},${y + s} Q${x},${y} ${x - s},${y} Q${x},${y} ${x},${y - s}Z`, fill: '#b9aaff', opacity: .7 }, sg);
+  tl.to(p, { opacity: .2, duration: .7, yoyo: true, repeat: 3, ease: 'sine.inOut' }, rnd());
+}
+
+// ---------------------------------------------- a flat cat, side view, nose to the left. Each half can turn about the spine:
+// f = 0 upside down, 1 upright; drawn as a vertical scale cos(pi*(1-f)) so a half seen edge-on looks thin.
+const cg = document.getElementById('cats');
+const C = { fur: '#ff9a3c', stripe: '#e0662a', belly: '#ffe3b8', shade: '#1c1653', nose: '#ff6f91', eye: '#8dff7a', ink: '#2a1250' };
+const fy = (f) => { const v = Math.cos(Math.PI * (1 - f)); return Math.sign(v || 1) * Math.max(.55, Math.abs(v)); };
+function leg(g, x, y, ang, len, w) {   // a rounded leg hanging from (x,y), ang 0 = straight down, positive = back (+x)
+  const lg = el('g', { transform: `rotate(${-ang} ${x} ${y})` }, g);
+  el('rect', { x: x - w / 2, y: y - 4, width: w, height: len, rx: w / 2, fill: C.fur }, lg);
+  el('ellipse', { cx: x - 2, cy: y + len - 4, rx: w * .62, ry: w * .42, fill: C.belly }, lg);
+}
+function cat(cx, cy, s, o) {
+  const outer = el('g', {}, cg);
+  el('ellipse', { cx, cy, rx: 190 * s, ry: 90 * s, fill: '#ff9a3c', opacity: .28, filter: 'url(#glow)' }, outer);   // halo
+  const g = el('g', { transform: `translate(${cx} ${cy}) scale(${s}) rotate(${o.tilt || 0})` }, outer);
+  // rear half (x > 0): hips, back legs, tail
+  const rear = el('g', { transform: `rotate(${-(o.bend || 0)}) scale(1 ${fy(o.rear)})` }, g);
+  el('path', { d: `M70,-20 C120,-40 160,-${60 + (o.tail || 0)} 150,-${110 + (o.tail || 0)}`, fill: 'none', stroke: C.fur, 'stroke-width': 18, 'stroke-linecap': 'round' }, rear);
+  el('path', { d: `M150,-${95 + (o.tail || 0)} L150,-${110 + (o.tail || 0)}`, stroke: C.stripe, 'stroke-width': 18, 'stroke-linecap': 'round' }, rear);
+  for (const [x, a] of [[55, o.rl || 0], [75, (o.rl || 0) - 10]]) leg(rear, x, 20, a, 62, 20);
+  el('ellipse', { cx: 40, cy: 0, rx: 62, ry: 44, fill: C.fur }, rear);
+  for (const x of [30, 52, 74]) el('path', { d: `M${x},-42 q-6,14 0,26`, stroke: C.stripe, 'stroke-width': 7, fill: 'none', 'stroke-linecap': 'round' }, rear);
+  el('ellipse', { cx: 36, cy: 26, rx: 44, ry: 14, fill: C.belly }, rear);
+  // front half (x < 0): chest, front legs, head
+  const front = el('g', { transform: `rotate(${o.bend || 0}) scale(1 ${fy(o.front)})` }, g);
+  for (const [x, a] of [[-50, o.fl || 0], [-30, (o.fl || 0) + 8]]) leg(front, x, 18, a, 60, 18);
+  el('ellipse', { cx: -30, cy: 0, rx: 58, ry: 40, fill: C.fur }, front);
+  for (const x of [-30, -8]) el('path', { d: `M${x},-38 q-6,14 0,24`, stroke: C.stripe, 'stroke-width': 7, fill: 'none', 'stroke-linecap': 'round' }, front);
+  el('ellipse', { cx: -40, cy: 24, rx: 38, ry: 13, fill: C.belly }, front);
+  // head (can lead the front half)
+  const hf = o.head === undefined ? o.front : o.head;
+  const head = el('g', { transform: `translate(-92 -18) scale(1 ${fy(hf) / fy(o.front)})` }, front);
+  el('path', { d: 'M-24,-22 L-30,-56 L-4,-34 Z', fill: C.fur }, head); el('path', { d: 'M8,-28 L14,-60 L28,-26 Z', fill: C.fur }, head);
+  el('path', { d: 'M-22,-30 L-25,-48 L-11,-35 Z', fill: C.nose, opacity: .8 }, head);
+  el('circle', { cx: 0, cy: 0, r: 38, fill: C.fur }, head);
+  el('path', { d: 'M-6,-36 q4,10 0,16 M8,-36 q-4,10 0,16', stroke: C.stripe, 'stroke-width': 5, fill: 'none', 'stroke-linecap': 'round' }, head);
+  el('ellipse', { cx: -20, cy: 12, rx: 20, ry: 15, fill: C.belly }, head);
+  el('ellipse', { cx: -16, cy: -4, rx: 7, ry: 9, fill: C.eye }, head); el('ellipse', { cx: -16, cy: -4, rx: 2.4, ry: 7, fill: C.ink }, head);
+  el('path', { d: 'M-36,6 l7,-3 l0,7 z', fill: C.nose }, head);
+  el('path', { d: 'M-30,14 l-22,-3 M-30,18 l-22,4', stroke: '#fff', 'stroke-width': 2, opacity: .8 }, head);
+  el('circle', { cx: 6, cy: 6, r: 30, fill: C.shade, opacity: .18 }, head);
+  return outer;
+}
+// a curved arrow around one half: the direction it is turning
+function spin(cx, cy, rx, col) {
+  const g = el('g', {}, cg);
+  el('path', { d: `M${cx - rx},${cy + 10} A${rx},${rx * .55} 0 1 0 ${cx + rx * .7},${cy + rx * .45}`, fill: 'none', stroke: col, 'stroke-width': 8, 'stroke-linecap': 'round', 'stroke-dasharray': '1 0' }, g);
+  el('path', { d: `M${cx + rx * .7 + 16},${cy + rx * .45 + 2} l-26,-12 l4,24 z`, fill: col }, g);
+  return g;
+}
+const POSES = [
+  { y: 420, o: { front: 0, rear: 0, fl: -12, rl: 14, tail: -20 }, label: '1  Upside down', col: '#2f8cff', side: 1 },
+  { y: 690, o: { front: .6, head: 1, rear: 0, fl: 55, rl: 12, bend: 14, tail: 10 }, label: '2  Front half turns', col: '#8d7dff', side: -1, spin: [-40, '#8d7dff'] },
+  { y: 960, o: { front: 1, rear: .4, fl: 50, rl: 30, bend: 12, tail: 30 }, label: '3  Back half follows', col: '#ff3d6e', side: 1, spin: [45, '#ff3d6e'] },
+  { y: 1225, o: { front: 1, rear: 1, fl: -25, rl: 12, tail: 50 }, label: '4  Legs reach down', col: '#3cf2a0', tc: '#0d2a1e', side: -1 },
+];
+const T0 = .35, STEP = .55, S = .95;
+const tag = (d, x, y, t, left) => {
+  gsap.set(d, { x: left ? x - d.offsetWidth : x, y: y - d.offsetHeight / 2 });
+  tl.set(d, { visibility: 'visible' }, t);
+  tl.fromTo(d, { scale: 0 }, { scale: 1, duration: .25, ease: 'back.out(2.2)' }, t);
+};
+tl.to('#dist', { opacity: .6, duration: .3 }, .15);
+POSES.forEach((p, i) => {
+  const g = cat(540, p.y, S, p.o);
+  if (p.spin) { const sp = spin(540 + p.spin[0] * S, p.y, 78 * S, p.spin[1]); g.appendChild(sp); }
+  const t = T0 + i * STEP, st = { p: 0 };
+  const f = () => { const q = 1 - st.p; g.setAttribute('transform', `translate(0 ${-260 * q}) rotate(${(i % 2 ? -1 : 1) * 25 * q} 540 ${p.y})`); g.setAttribute('opacity', Math.min(1, st.p * 3)); };
+  f(); tl.to(st, { p: 1, duration: .4, ease: 'back.out(1.6)', onUpdate: f }, t);
+  const d = document.createElement('div'); d.className = 'tag' + (p.side < 0 ? ' l' : ''); d.textContent = p.label; d.style.background = p.col; if (p.tc) d.style.color = p.tc;
+  document.getElementById('root').appendChild(d);
+  tag(d, p.side < 0 ? 380 : 700, p.y - 70, t + .2, p.side < 0);
+});
+// payoff: a floor appears under the last cat, the scene pulses and the big tag pops
+const TP = T0 + 3 * STEP + .4;
+const floor = el('g', { opacity: 0 }, document.getElementById('scene'));
+el('rect', { x: 300, y: 1318, width: 480, height: 8, rx: 4, fill: '#3cf2a0' }, floor);
+el('ellipse', { cx: 540, cy: 1322, rx: 150, ry: 12, fill: '#3cf2a0', opacity: .35, filter: 'url(#soft)' }, floor);
+tl.to(floor, { opacity: 1, duration: .2 }, TP);
+tl.to('#dist', { stroke: '#3cf2a0', opacity: .9, duration: .2 }, TP);
+tl.fromTo('#scene', { scale: 1, svgOrigin: '540 860' }, { scale: 1.03, svgOrigin: '540 860', duration: .12, ease: 'power2.out', immediateRender: false }, TP);
+tl.to('#scene', { scale: 1, svgOrigin: '540 860', duration: .45, ease: 'back.out(2)' }, TP + .12);
+const big = document.getElementById('big');
+gsap.set(big, { x: 540 - big.offsetWidth / 2, y: 236, transformOrigin: '50% 50%' });
+tl.set(big, { visibility: 'visible' }, TP + .05);
+tl.fromTo(big, { scale: 0, rotation: -8 }, { scale: 1, rotation: -3, duration: .32, ease: 'back.out(2.6)' }, TP + .05);
+tl.fromTo('#cats', { y: 12 }, { y: -10, duration: 4.5, ease: 'none', immediateRender: true }, 0);
+tl.set('#c1', { visibility: 'visible' }, .15); tl.set('#c1', { visibility: 'hidden' }, 1.3);
+tl.set('#c2', { visibility: 'visible' }, 1.3); tl.set('#c2', { visibility: 'hidden' }, TP);
+tl.set('#c3', { visibility: 'visible' }, TP);
+tl.set({}, {}, 4.5);
+window.__timelines = window.__timelines || {};
+window.__timelines["main"] = tl;
+})();
+</script>
+</div>
+</body></html>
