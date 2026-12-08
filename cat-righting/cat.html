@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<style>
+@font-face{font-family:'Inter';font-weight:700;src:url(fonts/inter-700-normal.woff2) format('woff2')}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1080px;height:1920px;overflow:hidden;background:#3a2a1f}
+#root{position:relative;width:1080px;height:1920px;overflow:hidden;background:#3a2a1f;font-family:'Inter',sans-serif}
+#c{position:absolute;left:0;top:0;width:1080px;height:1920px;display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+.cap{position:absolute;left:60px;width:880px;top:1272px;text-align:center;font:700 50px/1.1 'Inter';color:#fff21a;letter-spacing:.05em;
+  visibility:hidden;white-space:nowrap;
+  text-shadow:-3px -3px 0 #000,3px -3px 0 #000,-3px 3px 0 #000,3px 3px 0 #000,0 -3px 0 #000,0 3px 0 #000,-3px 0 0 #000,3px 0 0 #000,0 4px 0 #000}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="__DURATION__" data-fps="30" data-width="1080" data-height="1920">
+<canvas id="c" width="360" height="640"></canvas>
+<div class="cap" id="cap1"></div>
+<div class="cap" id="cap2"></div>
+<script type="module">
+import * as THREE from "three";
+
+// Low-poly (PS1/N64) cat righting reflex: a cat slips off a shelf belly-up, twists front half then back half, lands on its feet.
+// Internal render 360x640, shown 3x with nearest-neighbour upscaling; vertex snapping + 15-bit dither in every material.
+const SPEC = __SPEC__;
+const RW = 360, RH = 640, DUR = Number(document.getElementById('root').dataset.duration);
+document.getElementById('cap1').textContent = SPEC.lines[0];
+document.getElementById('cap2').textContent = SPEC.lines[1] || '';
+let seed = 1969;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const lerp = (a, b, k) => a + (b - a) * k;
+
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: false });
+renderer.setPixelRatio(1); renderer.setSize(RW, RH, false);
+const scene = new THREE.Scene();
+const FOG = 0x3a2a22;
+scene.background = new THREE.Color(FOG);
+scene.fog = new THREE.Fog(FOG, 10, 30);
+const camera = new THREE.PerspectiveCamera(52, RW / RH, 0.08, 80);
+
+// ------------------------------------------------------------ PS1 shader patch
+const SNX = (RW / 2).toFixed(1), SNY = (RH / 2).toFixed(1);
+function ps1(m) {
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      if (gl_Position.w > 0.0) { vec2 sn = vec2(${SNX}, ${SNY});
+        gl_Position.xy = floor(gl_Position.xy / gl_Position.w * sn + 0.5) / sn * gl_Position.w; }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
+      { const float BY[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
+        ivec2 q = ivec2(mod(gl_FragCoord.xy, 4.0));
+        float th = (BY[q.x + q.y * 4] + 0.5) / 16.0 - 0.5;
+        gl_FragColor.rgb = clamp(floor(gl_FragColor.rgb * 31.0 + th + 0.5) / 31.0, 0.0, 1.0); }`);
+  };
+  m.customProgramCacheKey = () => 'ps1';
+  return m;
+}
+const lam = (o) => ps1(new THREE.MeshLambertMaterial(Object.assign({ flatShading: true }, o)));
+const basic = (o) => ps1(new THREE.MeshBasicMaterial(o));
+
+// ------------------------------------------------------------ pixel textures
+function tex(w, h, draw) {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d'); g.imageSmoothingEnabled = false; draw(g, w, h);
+  const t = new THREE.CanvasTexture(cv);
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const rgbOf = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
+const col = (h, k = 1) => { const [r, g, b] = rgbOf(h); return `rgb(${clamp(r * k, 0, 255) | 0},${clamp(g * k, 0, 255) | 0},${clamp(b * k, 0, 255) | 0})`; };
+const px = (g, x, y, c, w = 1, h = 1) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const noise = (g, x0, y0, w, h, base, j) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) px(g, x, y, col(base, 1 + (rnd() * 2 - 1) * j)); };
+function uvs(geo, sx, sy) { const a = geo.attributes.uv; for (let i = 0; i < a.count; i++) a.setXY(i, a.getX(i) * sx, a.getY(i) * sy); return geo; }
+
+const T = {};
+T.concrete = tex(32, 32, (g) => {               // platform paving: 2x2 slabs per tile
+  noise(g, 0, 0, 32, 32, 0x9c9282, .07);
+  for (let i = 0; i < 32; i++) { px(g, i, 0, col(0x6c6355)); px(g, 0, i, col(0x6c6355)); px(g, i, 16, col(0x766c5e)); px(g, 16, i, col(0x766c5e)); }
+  for (let k = 0; k < 14; k++) px(g, rnd() * 32 | 0, rnd() * 32 | 0, col(0x857b6c));
+});
+T.tactile = tex(16, 16, (g) => {                 // yellow tactile strip with raised dots
+  noise(g, 0, 0, 16, 16, 0xe2b11c, .05);
+  for (let y = 1; y < 16; y += 4) for (let x = 1; x < 16; x += 4) { px(g, x, y, col(0xf7d455), 2, 2); px(g, x, y + 2, col(0xa97f0e), 2, 1); }
+});
+T.face = tex(32, 32, (g) => {                    // platform wall facing the tracks (in the lip's shadow)
+  noise(g, 0, 0, 32, 32, 0x4d4238, .09);
+  for (let x = 0; x < 32; x++) { px(g, x, 0, col(0x1f1a15), 1, 3); px(g, x, 3, col(0x2f2720)); if (rnd() < .3) px(g, x, 4 + (rnd() * 18 | 0), col(0x3e352c), 1, 4 + (rnd() * 6 | 0)); }
+  for (let x = 0; x < 32; x += 16) for (let y = 0; y < 32; y++) px(g, x, y, col(0x362e26));
+  px(g, 0, 20, col(0x2a241e), 32, 2); px(g, 0, 22, col(0x5c5044), 32, 1);           // cable tray
+});
+T.ballastSnow = tex(32, 32, (g) => {             // the same bed after years of winters: snow on the stones
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) { const r = rnd(); px(g, x, y, col(r < .58 ? 0xe8ecef : r < .78 ? 0xc9d0d6 : r < .92 ? 0x6f665a : 0x463f38, .94 + rnd() * .08)); }
+});
+T.ballast = tex(32, 32, (g) => {
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) { const r = rnd(); px(g, x, y, col(r < .3 ? 0x5d554c : r < .6 ? 0x6f665a : r < .85 ? 0x857a6b : 0x463f38, .9 + rnd() * .2)); }
+});
+T.wood = tex(32, 32, (g) => {                    // warm planks, grain along u
+  for (let y = 0; y < 32; y++) { const b = [0x8a5a34, 0x7a4e2c, 0x956238, 0x815330][(y / 8) | 0]; for (let x = 0; x < 32; x++) px(g, x, y, col(b, .9 + rnd() * .14 + .05 * Math.sin(x * .6 + y)), 1, 1); }
+  for (let y = 7; y < 32; y += 8) for (let x = 0; x < 32; x++) px(g, x, y, col(0x4a2e18));
+  for (let k = 0; k < 4; k++) px(g, rnd() * 30 | 0, rnd() * 30 | 0, col(0x4f3019), 2, 1);
+});
+T.ceiling = tex(32, 32, (g) => {                 // speckled ceiling tiles
+  noise(g, 0, 0, 32, 32, 0xe4d8c2, .04);
+  for (let k = 0; k < 70; k++) px(g, rnd() * 32 | 0, rnd() * 32 | 0, col(rnd() < .5 ? 0xc3b49b : 0xb0a188));
+  for (let i = 0; i < 32; i++) { px(g, i, 0, col(0x9c8e78)); px(g, 0, i, col(0x9c8e78)); }
+});
+T.plaster = tex(32, 32, (g) => { noise(g, 0, 0, 32, 32, 0xd9be8f, .045); for (let k = 0; k < 20; k++) px(g, rnd() * 32 | 0, rnd() * 32 | 0, col(0xc8ab7b)); });
+T.panel = tex(32, 32, (g) => {                   // lower wainscot: vertical boards
+  for (let x = 0; x < 32; x++) { const b = (x % 8 === 0) ? 0x3f2716 : 0x6b4427; for (let y = 0; y < 32; y++) px(g, x, y, col(b, .92 + rnd() * .14)); }
+  for (let x = 0; x < 32; x++) { px(g, x, 0, col(0x2e1c10)); px(g, x, 1, col(0x8b5c36)); }
+});
+T.fur = tex(16, 16, (g) => {
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(g, x, y, col(0xffffff, .86 + rnd() * .14));
+  for (let k = 0; k < 10; k++) px(g, rnd() * 16 | 0, rnd() * 15 | 0, col(0xffffff, .78), 1, 2);
+});
+T.sky = tex(16, 32, (g) => {                     // warm evening seen through the back windows
+  const st = [0xffd27a, 0xffc06a, 0xf8a65f, 0xee8f5c, 0xdb7a5e, 0xc0695f, 0x9e5c63, 0x7f5268];
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 16; x++) { const f = (31 - y) / 31 * 7 + (((x + y) & 1) ? .35 : -.35); px(g, x, y, col(st[clamp(Math.round(f), 0, 7)])); }
+  for (let x = 0; x < 16; x++) { const hgt = 3 + (Math.sin(x * 1.7) > 0 ? 3 : 1) + (x % 5 === 0 ? 3 : 0); px(g, x, 32 - hgt, col(0x4b3040), 1, hgt); }
+});
+T.tabby = tex(32, 16, (g) => {                   // orange tabby: stripes across the body (u runs along the spine)
+  noise(g, 0, 0, 32, 16, 0xe58c3e, .06);
+  for (let x = 1; x < 32; x += 6) for (let y = 0; y < 16; y++) { const w = Math.round(Math.sin(y * .7 + x) * 1.2); px(g, x + w, y, col(0xa4521e, .9 + rnd() * .15), 2, 1); }
+});
+T.rug = tex(32, 24, (g) => {
+  noise(g, 0, 0, 32, 24, 0x9e3a2e, .05);
+  for (let i = 0; i < 32; i++) { px(g, i, 1, col(0xe8c27a)); px(g, i, 22, col(0xe8c27a)); }
+  for (let j = 0; j < 24; j++) { px(g, 1, j, col(0xe8c27a)); px(g, 30, j, col(0xe8c27a)); }
+  for (let k = 0; k < 4; k++) { const cx = 7 + k * 6; px(g, cx, 11, col(0xe8c27a), 2, 2); px(g, cx - 1, 12, col(0x3a5a6e)); px(g, cx + 2, 11, col(0x3a5a6e)); }
+  for (let i = 4; i < 28; i += 2) { px(g, i, 5, col(0x6e2a22)); px(g, i + 1, 18, col(0x6e2a22)); }
+});
+
+// ------------------------------------------------------------ helpers
+const box = (parent, w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0, seg = [1, 1, 1]) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d, ...seg), mat);
+  m.position.set(x, y, z); m.rotation.set(rx, ry, rz); parent.add(m); return m;
+};
+const plane = (parent, w, h, mat, x, y, z, rx = 0, ry = 0, sx = 1, sy = 1, segX = 1, segY = 1) => {
+  const m = new THREE.Mesh(uvs(new THREE.PlaneGeometry(w, h, segX, segY), sx, sy), mat);
+  m.position.set(x, y, z); m.rotation.set(rx, ry, 0); parent.add(m); return m;
+};
+const grp = (parent, x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
+
+// ------------------------------------------------------------ lights: a warm evening living room
+scene.add(new THREE.HemisphereLight(0xffe2bc, 0x5c3f2c, 1.6));
+const key = new THREE.DirectionalLight(0xffc285, 1.3); key.position.set(3, 5, 6); scene.add(key);
+const fill = new THREE.DirectionalLight(0xb8c4ff, 0.35); fill.position.set(-5, 3, 4); scene.add(fill);
+const lampLight = new THREE.PointLight(0xffc77a, 3.2, 0, 2); lampLight.position.set(1.15, 1.55, -0.3); scene.add(lampLight);
+
+// ------------------------------------------------------------ room
+const M = {
+  wood: lam({ map: T.wood }), woodDark: lam({ map: T.wood, color: 0x8a7766 }), plaster: lam({ map: T.plaster }), panel: lam({ map: T.panel }),
+  sky: basic({ map: T.sky }), frame: lam({ color: 0x4a2f1c }), rug: lam({ map: T.rug }), ceiling: lam({ map: T.ceiling }),
+  pot: lam({ color: 0xb8643a }), leaf: lam({ color: 0x4f8a3c }), leaf2: lam({ color: 0x3b6e30 }), shade: lam({ color: 0xf1d9a8, emissive: 0x8a6a30, side: THREE.DoubleSide }),
+  brass: lam({ color: 0x9a7a3a }), bulb: basic({ color: 0xfff0c0 }),
+};
+plane(scene, 10, 8, M.wood, 0, 0, 1.0, -Math.PI / 2, 0, 10 / 0.8, 8 / 0.8, 10, 8);       // floorboards
+plane(scene, 1.9, 1.3, M.rug, 0.05, 0.004, 0.0, -Math.PI / 2, 0, 1, 1, 4, 3);
+plane(scene, 10, 0.9, M.panel, 0, 0.45, -1.2, 0, 0, 10 / 1.6, 0.9, 10, 1);
+plane(scene, 10, 2.4, M.plaster, 0, 2.1, -1.2, 0, 0, 10 / 1.6, 2.4 / 1.6, 10, 2);
+box(scene, 10, 0.07, 0.05, M.frame, 0, 0.92, -1.17, 0, 0, 0, [10, 1, 1]);
+plane(scene, 10, 8, M.ceiling, 0, 3.3, 1.0, Math.PI / 2, 0, 10 / 1.2, 8 / 1.2, 10, 8);
+// window with evening sky (left of the shelf)
+{
+  const x = -1.25, y = 1.75;
+  plane(scene, 0.95, 1.1, M.sky, x, y, -1.19);
+  box(scene, 1.07, 0.07, 0.08, M.frame, x, y + 0.585, -1.16); box(scene, 1.07, 0.07, 0.08, M.frame, x, y - 0.585, -1.16);
+  box(scene, 0.07, 1.24, 0.08, M.frame, x - 0.5, y, -1.16); box(scene, 0.07, 1.24, 0.08, M.frame, x + 0.5, y, -1.16);
+  box(scene, 0.04, 1.1, 0.04, M.frame, x, y, -1.165); box(scene, 0.95, 0.04, 0.04, M.frame, x, y + 0.15, -1.165);
+  box(scene, 1.2, 0.04, 0.16, M.wood, x, y - 0.63, -1.1);
+}
+// the high wall shelf the cat naps on
+const SHELF_Y = 1.78;
+box(scene, 1.1, 0.045, 0.52, M.wood, 0.05, SHELF_Y - 0.0225, -0.94, 0, 0, 0, [3, 1, 2]);
+for (const sx of [-0.38, 0.48]) { box(scene, 0.04, 0.24, 0.04, M.frame, sx, SHELF_Y - 0.16, -1.15); box(scene, 0.04, 0.04, 0.4, M.frame, sx, SHELF_Y - 0.065, -0.98); box(scene, 0.03, 0.3, 0.03, M.frame, sx, SHELF_Y - 0.16, -0.98, 0.85); }
+// books standing on the right end, a plant on the left
+{
+  const cols = [0x2f5a7a, 0x9a3a2e, 0xd9b36a, 0x3e6a42, 0x6a3a6a];
+  let x = 0.33; for (let i = 0; i < 5; i++) { const h = 0.2 + rnd() * 0.07, w = 0.035 + rnd() * 0.02; box(scene, w, h, 0.17, lam({ color: cols[i] }), x, SHELF_Y + h / 2, -1.03, 0, 0, i === 4 ? -0.25 : 0); x += w + 0.004; }
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.06, 0.13, 6), M.pot); pot.position.set(-0.33, SHELF_Y + 0.065, -1.0); scene.add(pot);
+  for (let i = 0; i < 6; i++) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.22, 4), i % 2 ? M.leaf : M.leaf2); c.position.set(-0.33 + Math.cos(i) * 0.04, SHELF_Y + 0.23, -1.0 + Math.sin(i) * 0.04); c.rotation.set(Math.sin(i * 2) * 0.5, 0, Math.cos(i * 2) * 0.5); scene.add(c); }
+}
+// floor lamp (right)
+{
+  const g = grp(scene, 1.15, 0, -0.3);
+  box(g, 0.3, 0.03, 0.3, M.brass, 0, 0.015, 0); box(g, 0.03, 1.4, 0.03, M.brass, 0, 0.72, 0);
+  const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 0.26, 6, 1, true), M.shade); sh.position.set(0, 1.5, 0); g.add(sh);
+  const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.05, 0), M.bulb); b.position.set(0, 1.44, 0); g.add(b);
+}
+// a little armchair corner, back left
+{
+  const g = grp(scene, -1.45, 0, -0.55); g.rotation.y = 0.5;
+  const fab = lam({ color: 0x3c6a6e });
+  box(g, 0.75, 0.38, 0.7, fab, 0, 0.27, 0); box(g, 0.75, 0.55, 0.16, fab, 0, 0.7, -0.3); box(g, 0.14, 0.3, 0.7, fab, -0.36, 0.55, 0); box(g, 0.14, 0.3, 0.7, fab, 0.36, 0.55, 0);
+}
+
+// ------------------------------------------------------------ the cat (orange tabby). Long axis x, nose toward -x; legs down -y.
+const C = {
+  fur: lam({ map: T.tabby, emissive: 0x2a1406 }), furTop: lam({ map: T.tabby, color: 0xd8c0b0, emissive: 0x2a1406 }),
+  belly: lam({ map: T.fur, color: 0xfff0dc, emissive: 0x3a2a1c }), dark: lam({ color: 0x1a120e }), pink: lam({ color: 0xe58a8a }),
+  eye: basic({ color: 0xc9e65a }),
+};
+const cat = new THREE.Group(); scene.add(cat);
+const body = grp(cat, 0, 0, 0);
+const front = grp(body, -0.01, 0, 0), rear = grp(body, 0.01, 0, 0);
+box(front, 0.22, 0.18, 0.18, C.fur, -0.1, 0, 0, 0, 0, 0, [2, 1, 1]);
+box(front, 0.21, 0.02, 0.17, C.belly, -0.1, -0.091, 0);
+box(front, 0.12, 0.11, 0.15, C.belly, -0.2, -0.03, 0);                       // white chest
+box(rear, 0.24, 0.19, 0.19, C.fur, 0.11, 0.005, 0, 0, 0, 0, [2, 1, 1]);
+box(rear, 0.22, 0.02, 0.18, C.belly, 0.1, -0.091, 0);
+// head
+const head = grp(front, -0.23, 0.08, 0);
+box(head, 0.15, 0.14, 0.17, C.fur, -0.04, 0.0, 0);
+box(head, 0.06, 0.06, 0.1, C.belly, -0.12, -0.035, 0);
+box(head, 0.014, 0.022, 0.03, C.pink, -0.152, -0.012, 0);
+const eyes = [];
+for (const s of [-1, 1]) {
+  const e = grp(head, -0.113, 0.02, s * 0.05); box(e, 0.012, 0.032, 0.036, C.eye, 0, 0, 0); box(e, 0.006, 0.028, 0.01, C.dark, -0.006, 0, 0); eyes.push(e);
+  const ear = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.085, 4), C.fur); ear.position.set(-0.03, 0.1, s * 0.055); ear.rotation.set(s * -0.25, Math.PI / 4, 0); head.add(ear);
+  const ei = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.05, 3), C.pink); ei.position.set(-0.05, 0.095, s * 0.055); ei.rotation.set(s * -0.25, 0, 0); head.add(ei);
+  for (const dy of [-0.03, -0.045]) box(head, 0.004, 0.004, 0.08, C.belly, -0.13, dy, s * 0.07, 0, 0, 0);   // whiskers
+}
+// legs: a hip/shoulder pivot, an upper and lower part, a white paw
+const legs = { front: [], rear: [] };
+for (const s of [-1, 1]) {
+  const f = grp(front, -0.16, -0.06, s * 0.06); box(f, 0.05, 0.1, 0.05, C.fur, 0, -0.05, 0);
+  const fk = grp(f, 0, -0.1, 0); box(fk, 0.045, 0.06, 0.045, C.fur, 0, -0.03, 0); box(fk, 0.055, 0.028, 0.065, C.belly, -0.008, -0.068, 0);
+  legs.front.push([f, fk]);
+  const r = grp(rear, 0.17, -0.05, s * 0.065); box(r, 0.08, 0.12, 0.065, C.fur, 0, -0.05, 0);
+  const rk = grp(r, 0.015, -0.1, 0); box(rk, 0.045, 0.07, 0.045, C.fur, 0, -0.035, 0); box(rk, 0.055, 0.028, 0.065, C.belly, -0.008, -0.075, 0);
+  legs.rear.push([r, rk]);
+}
+// tail: a chain of segments
+const tail = [];
+{ let p = grp(rear, 0.23, 0.05, 0); for (let i = 0; i < 6; i++) { box(p, 0.065, 0.038 - i * 0.002, 0.038 - i * 0.002, i === 5 ? C.belly : C.fur, 0.03, 0, 0); tail.push(p); p = grp(p, 0.06, 0, 0); } }
+const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.26, 8), basic({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
+shadow.rotation.x = -Math.PI / 2; scene.add(shadow);
+// dust puffs on landing
+const puffs = [];
+{ const pm = basic({ color: 0xe2cfae, transparent: true, opacity: 0.8, depthWrite: false }); for (let i = 0; i < 12; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 0.05), pm.clone()); scene.add(m); puffs.push({ m, a: i / 12 * 6.283 + rnd() * .3, s: .5 + rnd() * .5 }); } }
+
+const cap1 = document.getElementById('cap1'), cap2 = document.getElementById('cap2');
+
+// ------------------------------------------------------------ timeline
+// 0-0.85 asleep belly-up on the shelf, 0.85-1.2 slips off, 1.2-3.5 slow-motion fall:
+// head turns (1.25), front half twists with front legs tucked (1.45-2.25), back half follows (2.05-2.85), legs reach, lands 3.5.
+const T_OFF = 1.15, T_LAND = 3.5, STAND_Y = 0.215, START = new THREE.Vector3(0, SHELF_Y + 0.1, -0.74), EDGE_Z = -0.36;
+const pulse = (a, b, x) => Math.sin(Math.PI * clamp((x - a) / (b - a), 0, 1));
+const cp = new THREE.Vector3(), ct = new THREE.Vector3();
+function renderAt(t) {
+  // position
+  const roll = smooth(0.85, T_OFF, t);
+  const u = clamp((t - T_OFF) / (T_LAND - T_OFF), 0, 1);
+  const y = t < T_OFF ? START.y + 0.04 * pulse(0.85, T_OFF, t) : lerp(START.y, STAND_Y, Math.pow(u, 1.7));
+  cat.position.set(0.02, y, lerp(START.z, EDGE_Z, roll));
+  cat.rotation.set(0, 0.25 * smooth(3.4, 4.4, t), -0.25 * pulse(0.85, 1.5, t));
+
+  // the twist: front half first, then back half (both start belly-up = PI about the spine)
+  const twF = smooth(1.45, 2.25, t), twR = smooth(2.05, 2.85, t);
+  const lead = smooth(1.2, 1.6, t) - smooth(1.65, 2.2, t);
+  front.rotation.set(Math.PI * (1 - twF), 0, 0);
+  rear.rotation.set(Math.PI * (1 - twR), 0, 0);
+  const bend = smooth(1.25, 1.7, t) * (1 - smooth(2.8, 3.3, t));
+  front.rotation.z = 0.32 * bend; rear.rotation.z = -0.32 * bend;
+  // asleep: a slow breath
+  body.scale.y = 1 + 0.03 * Math.sin(t * 5) * (1 - smooth(0.8, 1.0, t)) - 0.14 * pulse(T_LAND, T_LAND + 0.28, t);
+  body.position.y = -0.03 * pulse(T_LAND, T_LAND + 0.28, t);
+
+  // head: tucked asleep, then leads the turn, then looks at the camera after landing
+  head.rotation.set(-Math.PI * 0.45 * lead, 1.15 * smooth(3.95, 4.45, t), -0.35 * (1 - smooth(0.75, 1.0, t)) - 0.25 * smooth(1.3, 1.7, t) * (1 - smooth(2.7, 3.2, t)) + 0.12 * smooth(3.95, 4.45, t));
+  const open = smooth(0.8, 0.95, t) * (1 - pulse(4.75, 4.95, t));
+  for (const e of eyes) e.scale.set(1, 0.15 + 0.85 * open, 1);
+
+  // legs. +z rotation swings a foot backward (+x)
+  const tuckF = smooth(1.3, 1.6, t) * (1 - smooth(2.25, 2.65, t));
+  const tuckR = smooth(2.1, 2.4, t) * (1 - smooth(2.75, 3.15, t));
+  const reachR = smooth(1.3, 1.6, t) * (1 - smooth(2.1, 2.4, t));
+  const land = pulse(T_LAND, T_LAND + 0.3, t);
+  for (const [f, fk] of legs.front) {
+    const sleep = 1 - smooth(0.85, 1.2, t);
+    f.rotation.z = 0.9 * sleep + 1.2 * tuckF - 0.35 * smooth(2.4, 2.9, t) * (1 - smooth(T_LAND, T_LAND + 0.3, t)) - 0.25 * land;
+    fk.rotation.z = -1.4 * sleep - 1.9 * tuckF + 0.4 * land;
+  }
+  for (const [r, rk] of legs.rear) {
+    const sleep = 1 - smooth(0.85, 1.2, t);
+    r.rotation.z = -0.6 * sleep - 0.15 * reachR + 1.0 * tuckR + 0.15 * smooth(2.9, 3.3, t) * (1 - smooth(T_LAND, 3.8, t)) - 0.5 * land;
+    rk.rotation.z = 0.8 * sleep - 1.4 * tuckR + 0.7 * land;
+  }
+  // tail: limp when asleep, swings as a counterweight during the twist, then up and curling
+  const swing = smooth(1.4, 2.0, t) - smooth(2.4, 3.0, t);
+  tail.forEach((s, i) => {
+    const up = smooth(3.6, 4.3, t);
+    s.rotation.set(i === 0 ? 1.3 * swing : 0, i === 0 ? 0.6 * swing : 0.05 * Math.sin(t * 3 + i),
+      (i === 0 ? -0.4 + 1.6 * up : 0.18 + 0.12 * up) + 0.1 * Math.sin(t * 2.5 + i * .8) * (1 - smooth(1.2, 3.5, t)) + (i === 0 ? 0.4 * (1 - smooth(0.85, 1.2, t)) : 0));
+  });
+
+  // shadow on the floor grows as the cat gets close
+  const h = y - STAND_Y;
+  shadow.visible = t > T_OFF - 0.05;
+  shadow.position.set(cat.position.x, 0.006, cat.position.z);
+  const k = clamp(1 - h / 1.6, 0, 1); shadow.scale.setScalar(0.5 + 0.6 * k); shadow.material.opacity = 0.1 + 0.3 * k;
+  // dust ring
+  const dp = clamp((t - T_LAND) / 0.8, 0, 1);
+  for (const p of puffs) {
+    p.m.visible = dp > 0 && dp < 1;
+    const r = 0.12 + 0.35 * Math.sqrt(dp) * p.s;
+    p.m.position.set(cat.position.x + Math.cos(p.a) * r, 0.03 + 0.08 * dp * p.s, cat.position.z + Math.sin(p.a) * r * 0.8);
+    p.m.material.opacity = 0.8 * (1 - dp); p.m.lookAt(camera.position);
+  }
+
+  // camera: on the shelf at first, then rides the fall down a beat behind, then a slow push in
+  const yc = lerp(START.y - 0.05, 0.3, smooth(1.0, 3.75, t));
+  const pin = smooth(3.7, 5.4, t);
+  cp.set(0.75 - 0.2 * pin, yc + 0.55 - 0.25 * pin + 0.012 * Math.sin(t * 1.7), 1.95 - 0.45 * pin);
+  ct.set(-0.04, yc - 0.06, -0.4);
+  camera.position.copy(cp); camera.lookAt(ct);
+  if (t > T_LAND && t < T_LAND + 0.25) { const sh = 0.012 * (1 - (t - T_LAND) / 0.25); camera.position.y += sh * Math.sin(t * 90); }
+
+  camera.updateMatrixWorld();
+  renderer.render(scene, camera);
+  cap1.style.visibility = (t >= 1.2 && t < 3.35) ? 'visible' : 'hidden';
+  cap2.style.visibility = (t >= 3.35) ? 'visible' : 'hidden';
+}
+window.addEventListener('hf-seek', (e) => renderAt(e.detail.time));
+renderAt(window.__hfThreeTime || 0);
+</script>
+</div>
+</body></html>
